@@ -69,6 +69,25 @@ WAVE_UO_18C = np.array([
     (0.59, 79.7, 4.70, 300.3, 0.945),
 ])
 
+WAVE_UO_ROHWASSER = (
+    (0.50, 65.5, 4.56),
+    (0.52, 67.6, 4.53),
+    (0.54, 70.1, 4.52),
+    (0.55, 71.5, 4.53),
+    (0.56, 73.0, 4.53),
+    (0.58, 76.2, 4.57),
+    (0.59, 79.7, 4.70),
+)
+
+WAVE_UO_NACH_NF = {
+    "B": (
+        (0.60, 56.0, 3.25),
+        (0.63, 59.8, 3.30),
+        (0.67, 66.2, 3.44),
+        (0.70, 72.8, 3.62),
+        (0.73, 80.7, 3.85),
+    ),
+}
 
 # --- Regressionen -----------------------------------------------------------
 def regression(daten, anzahl):
@@ -225,8 +244,11 @@ def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF, uo_ausbeute=AUSBEUTE):
     if mit_nf and (modul not in NF_DATEN
                    or not NF_DRUCK_GRENZEN[0] <= druck <= NF_DRUCK_GRENZEN[1]):
         raise ValueError("Modul oder NF-Druck ungültig.")
-    if not UO_AUSBEUTE_GRENZEN[0] <= uo_ausbeute <= UO_AUSBEUTE_GRENZEN[1]:
-        raise ValueError("Die UO-Ausbeute muss zwischen 50 und 59 % liegen.")
+    lo_ausb, hi_ausb = UO_AUSBEUTE_GRENZEN
+    if not np.isfinite(uo_ausbeute) or not lo_ausb <= uo_ausbeute <= hi_ausb:
+        raise ValueError(
+            f"Die UO-Ausbeute muss zwischen {lo_ausb * 100:.0f} und {hi_ausb * 100:.0f} % liegen."
+        )
 
     feed = np.asarray(roh, dtype=float)
     menge = zulauf
@@ -236,6 +258,54 @@ def simuliere(modul, roh, druck, mit_nf, zulauf=ZULAUF, uo_ausbeute=AUSBEUTE):
         stufen.append(nf)
         feed, menge = nf.permeat, nf.produktmenge
     punkte = NACH_NF[modul] if mit_nf else REFERENZ
-    stufen.append(_uo_stufe(feed, punkte, uo_ausbeute, menge, hinweise))
+    stufen.append(
+        _uo_stufe(feed, punkte, uo_ausbeute, menge, hinweise, mit_nf=mit_nf, modul=modul)
+    )
     return Konzept(stufen, hinweise)
-    
+
+
+def _uo_stufe(feed, punkte, uo_ausbeute, menge, hinweise, *, mit_nf, modul):
+    uo, energie = uo_modell()
+    punkt1, punkt2 = punkte
+    faktor = (feed[0] - punkt1[1]) / (punkt2[1] - punkt1[1])
+    if not 0 <= faktor <= 1:
+        hinweise.append("Der UO-Druck ist aus dem TDS außerhalb der beiden UO-Stützpunkte extrapoliert.")
+    p_uo_basis = punkt1[0] + faktor * (punkt2[0] - punkt1[0])
+
+    if np.isclose(uo_ausbeute, AUSBEUTE):
+        p_uo = p_uo_basis
+        sec_uo = float(np.polyval(energie, p_uo))
+    elif mit_nf and modul == "B" and uo_ausbeute >= 0.60:
+        wave_b = WAVE_UO_NACH_NF["B"]
+        ausb_b = [w[0] for w in wave_b]
+        druck_b = [w[1] for w in wave_b]
+        sec_b = [w[2] for w in wave_b]
+        p_uo = float(np.interp(uo_ausbeute, ausb_b, druck_b))
+        sec_uo = float(np.interp(uo_ausbeute, ausb_b, sec_b))
+        hinweise.append(
+            f"UO-Ausbeute auf {uo_ausbeute * 100:.1f} % gesetzt (Nach-NF-WAVE Modul B, 60–73 %)."
+        )
+        if uo_ausbeute > 0.70:
+            hinweise.append("Hinweis: Der 73-%-WAVE-Punkt basiert auf 25,0 °C und pH 4,0.")
+    else:
+        if mit_nf and modul != "B" and uo_ausbeute > 0.59:
+            raise ValueError("Für Modul A liegen im Nach-NF-Betrieb keine WAVE-Stützpunkte über 59 % vor.")
+        ausbeuten_wave = [w[0] for w in WAVE_UO_ROHWASSER]
+        druecke_wave = [w[1] for w in WAVE_UO_ROHWASSER]
+        secs_wave = [w[2] for w in WAVE_UO_ROHWASSER]
+        if uo_ausbeute > 0.59:
+            hinweise.append(
+                "UO-Ausbeute > 59 % ohne Nach-NF-Stützpunkte: Rohwasser-WAVE (50–59 %) wird extrapoliert."
+            )
+        delta_p = float(np.interp(uo_ausbeute, ausbeuten_wave, druecke_wave)) - druecke_wave[0]
+        p_uo = p_uo_basis + delta_p
+        sec_uo = float(np.interp(uo_ausbeute, ausbeuten_wave, secs_wave))
+        hinweise.append(
+            f"UO-Ausbeute auf {uo_ausbeute * 100:.1f} % gesetzt (Druck- und SEC-Anpassung aus 18-°C-WAVE-Stützpunkten)."
+        )
+
+    a, b, d = uo
+    r = np.r_[a + b * feed[:2] + d * p_uo, UO_IONEN, UO_IONEN]
+    if np.any((r < 0) | (r > 1)):
+        hinweise.append("Das Modell begrenzt den UO-Rückhalt auf 0 bis 100 %.")
+    return Stufe("UO", menge, feed, p_uo, sec_uo, np.clip(r, 0, 1), ausbeute=uo_ausbeute)
