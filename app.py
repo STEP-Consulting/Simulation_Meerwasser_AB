@@ -63,6 +63,7 @@ STANDARD_MODUL = "B"
 STANDARD_DRUCK = 5.0
 STANDARD_ROHWASSER = (35000, 3.40, 764, 306)
 STANDARD_UO_AUSBEUTE = 50.0  # in %
+STANDARD_UO_AUSBEUTE_NF = 60.0  # in %
 
 
 def reset():
@@ -71,7 +72,7 @@ def reset():
     st.session_state["mw_druck"] = STANDARD_DRUCK
     st.session_state["mw_zulauf"] = ZULAUF
     st.session_state["mw_uo_ausbeute"] = STANDARD_UO_AUSBEUTE
-    st.session_state["mw_uo_ausbeute_nf"] = STANDARD_UO_AUSBEUTE
+    st.session_state["mw_uo_ausbeute_nf"] = STANDARD_UO_AUSBEUTE_NF
     for stoff, wert in zip(STOFFE, STANDARD_ROHWASSER):
         st.session_state["mw_" + stoff] = wert
 
@@ -242,17 +243,47 @@ with st.sidebar:
         modul = st.radio("Membranmodul", MODULE, index=MODULE.index(STANDARD_MODUL), key="mw_modul",
                          horizontal=True, format_func=lambda m: "Modul " + m)
         druck = st.slider("NF-Druck [bar]", 4.0, 14.0, STANDARD_DRUCK, 0.1, key="mw_druck")
+
+    min_roh_f, max_roh_f = ausbeute_grenzen(modul, False)
+    min_nf_f, max_nf_f = ausbeute_grenzen(modul, True)
+    min_roh, max_roh = round(100 * min_roh_f, 1), round(100 * max_roh_f, 1)
+    max_nf = round(100 * max_nf_f, 1)
+    min_nf = 60.0 if max_nf >= 60.0 else round(100 * min_nf_f, 1)
+
     with st.expander("UO – Umkehrosmose", expanded=True):
-        # Maximum folgt den vorhandenen WAVE-Stützpunkten (je nach Modul und Konzept).
-        max_roh = round(100 * ausbeute_grenzen(modul, False)[1])
-        max_nf = round(100 * ausbeute_grenzen(modul, True)[1])
-        for k, maximum in (("mw_uo_ausbeute", max_roh), ("mw_uo_ausbeute_nf", max_nf)):
-            if st.session_state.get(k, 0) > maximum:  # z. B. nach Modulwechsel
-                st.session_state[k] = float(maximum)
-        uo_roh = st.slider("UO-Ausbeute · reine UO [%]", 50.0, float(max_roh),
-                           STANDARD_UO_AUSBEUTE, 0.5, key="mw_uo_ausbeute") / 100.0
-        uo_nf = st.slider("UO-Ausbeute · nach NF [%]", 50.0, float(max_nf),
-                          STANDARD_UO_AUSBEUTE, 0.5, key="mw_uo_ausbeute_nf") / 100.0
+        if variante == "UO":
+            cur_roh = st.session_state.get("mw_uo_ausbeute", STANDARD_UO_AUSBEUTE)
+            st.session_state["mw_uo_ausbeute"] = float(np.clip(cur_roh, min_roh, max_roh))
+            uo_roh = (
+                st.slider(
+                    "UO-Ausbeute [%]",
+                    min_roh,
+                    max_roh,
+                    float(np.clip(STANDARD_UO_AUSBEUTE, min_roh, max_roh)),
+                    0.5,
+                    key="mw_uo_ausbeute",
+                )
+                / 100.0
+            )
+            cur_nf = st.session_state.get("mw_uo_ausbeute_nf", STANDARD_UO_AUSBEUTE_NF)
+            uo_nf = float(np.clip(cur_nf, min_nf, max_nf)) / 100.0
+        else:
+            cur_nf = st.session_state.get("mw_uo_ausbeute_nf", STANDARD_UO_AUSBEUTE_NF)
+            st.session_state["mw_uo_ausbeute_nf"] = float(np.clip(cur_nf, min_nf, max_nf))
+            uo_nf = (
+                st.slider(
+                    "UO-Ausbeute nach NF [%]",
+                    min_nf,
+                    max_nf,
+                    float(np.clip(STANDARD_UO_AUSBEUTE_NF, min_nf, max_nf)),
+                    0.5,
+                    key="mw_uo_ausbeute_nf",
+                )
+                / 100.0
+            )
+            cur_roh = st.session_state.get("mw_uo_ausbeute", STANDARD_UO_AUSBEUTE)
+            uo_roh = float(np.clip(cur_roh, min_roh, max_roh)) / 100.0
+
     st.subheader("Rohwasser")
     zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
                              value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
