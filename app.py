@@ -248,7 +248,7 @@ if st.session_state.get("mw_uo_ausbeute", 50.0) > max_ausb:
 uo_ausbeute = (
     st.slider("UO-Ausbeute [%]", 50.0, max_ausb, 50.0, 0.5, key="mw_uo_ausbeute") / 100.0
 )
-    st.subheader("Rohwasser")
+  st.subheader("Rohwasser")
     zulauf = st.number_input("Zulaufvolumenstrom [m³/h]", min_value=0.01,
                              value=ZULAUF, step=10.0, format="%.2f", key="mw_zulauf")
     roh = []
