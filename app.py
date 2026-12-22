@@ -81,7 +81,8 @@ def klassisches_svg(konzept, modul):
     """Gemeinsamer Maßstab und Stromdaten aus der Wasser- und Stoffbilanz."""
     hybrid = len(konzept.stufen) == 2
     daten = {name: (q, c) for name, q, c in konzept.stroeme()}
-    hoehe = 355 if hybrid else 250
+    # Höhe vergrößert, damit 5 Datenzeilen pro Block bequem Platz haben
+    hoehe = 450 if hybrid else 310
     teile = [
         f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1320 {hoehe}" '
         'font-family="Segoe UI, Arial, sans-serif" fill="#142939">',
@@ -96,21 +97,27 @@ def klassisches_svg(konzept, modul):
         q, c = daten[name]
         text(x, y, titel or name, 18, 700)
         menge = volumen(q).removesuffix(" m³/h")
-        zeilen = [("Volumenstrom", menge, "m³/h"),
-                  ("TDS", de(c[0], 1), "mg/L"), ("Bor", de(c[1], 2), "mg/L")]
+        # Hinweis: Falls in STOFFE Mg vor Ca steht, c[2] und c[3] ggf. tauschen
+        zeilen = [
+            ("Volumenstrom", menge, "m³/h"),
+            ("TDS", de(c[0], 1), "mg/L"),
+            ("Bor", de(c[1], 2), "mg/L"),
+            ("Ca", de(c[2], 1), "mg/L"),
+            ("Mg", de(c[3], 1), "mg/L"),
+        ]
         for i, (label, wert, einheit) in enumerate(zeilen):
-            pos = y + 28 + 23*i
+            pos = y + 28 + 23 * i
             text(x, pos, label, 15, farbe="#536877")
-            text(x+170, pos, wert, 16 if len(wert) <= 8 else 13, 600, "end")
-            text(x+178, pos, einheit, 15, farbe="#536877")
+            text(x + 170, pos, wert, 16 if len(wert) <= 8 else 13, 600, "end")
+            text(x + 178, pos, einheit, 15, farbe="#536877")
 
     def stufe(x, s):
-        teile.append(f'<rect x="{x-74}" y="81" width="148" height="88" rx="8" '
+        teile.append(f'<rect x="{x-74}" y="96" width="148" height="88" rx="8" '
                      'fill="white" stroke="#151d22" stroke-width="1.8"/>')
-        text(x, 105, s.name, 21, 700, "middle")
-        text(x, 129, "Nanofiltration" if s.name == "NF" else "Umkehrosmose", 15, 400, "middle")
+        text(x, 120, s.name, 21, 700, "middle")
+        text(x, 144, "Nanofiltration" if s.name == "NF" else "Umkehrosmose", 15, 400, "middle")
         zusatz = f"Modul {modul} · " if s.name == "NF" else ""
-        text(x, 151, zusatz + de(s.druck, 1) + " bar", 14, 400, "middle")
+        text(x, 166, zusatz + de(s.druck, 1) + " bar", 14, 400, "middle")
 
     def leitung(pfad, x=None, y=None):
         teile.append(f'<path d="{pfad}" fill="none" stroke="#142939" stroke-width="2"/>')
@@ -118,28 +125,35 @@ def klassisches_svg(konzept, modul):
             teile.append(f'<path d="M{x} {y} l-10 -4 v8 Z"/>')
 
     uo = 792 if hybrid else 605
-    strom(32, 87, "Rohwasser")
-    ziel = 301 if hybrid else uo-74
-    leitung(f"M260 125 H{ziel}", ziel, 125)
+    # Rohwasser links (leicht nach oben gerückt, damit es mittig zur Leitung sitzt)
+    strom(32, 75, "Rohwasser")
+    ziel = 301 if hybrid else uo - 74
+    leitung(f"M260 140 H{ziel}", ziel, 140)
+
     if hybrid:
         stufe(375, konzept.stufen[0])
-        leitung("M449 125 H718", 718, 125)
-        strom(475, 20, "NF-Permeat / UO-Feed", "NF-Permeat")
-    stufe(uo, konzept.stufen[-1])
-    leitung(f"M{uo+74} 106 h25 q12 0 12 -12 V75 q0 -12 12 -12 H1040", 1040, 63)
-    strom(1068, 25, "UO-Permeat / Produkt", "Produkt")
-    if hybrid:
-        leitung("M375 169 V279 q0 12 12 12 H1040", 1040, 291)
-        leitung("M792 169 V291")
-        teile.append('<circle cx="792" cy="291" r="5"/>')
-        strom(475, 185, "NF-Konzentrat")
-        strom(818, 185, "UO-Konzentrat")
-        strom(1068, 253, "Gesamtkonzentrat")
-    else:
-        leitung(f"M{uo+74} 144 h25 q12 0 12 12 V175 q0 12 12 12 H1040", 1040, 187)
-        strom(1068, 149, "UO-Konzentrat")
-    return "".join(teile) + "</svg>"
+        leitung("M449 140 H718", 718, 140)
+        # NF-Permeat oben etwas höher gesetzt (y=12), damit es nicht die Leitung berührt
+        strom(475, 12, "NF-Permeat / UO-Feed", "NF-Permeat")
 
+    stufe(uo, konzept.stufen[-1])
+    # Produktleitung & -block
+    leitung(f"M{uo+74} 121 h25 q12 0 12 -12 V75 q0 -12 12 -12 H1040", 1040, 63)
+    strom(1068, 18, "UO-Permeat / Produkt", "Produkt")
+
+    if hybrid:
+        # Konzentrat-Sammelleitung weiter unten (y=345) wegen der höheren Blöcke
+        leitung("M375 184 V333 q0 12 12 12 H1040", 1040, 345)
+        leitung("M792 184 V345")
+        teile.append('<circle cx="792" cy="345" r="5"/>')
+        strom(475, 200, "NF-Konzentrat")
+        strom(818, 200, "UO-Konzentrat")
+        strom(1068, 295, "Gesamtkonzentrat")
+    else:
+        leitung(f"M{uo+74} 159 h25 q12 0 12 12 V190 q0 12 12 12 H1040", 1040, 202)
+        strom(1068, 165, "UO-Konzentrat")
+
+    return "".join(teile) + "</svg>"
 
 def flussbild(konzept, modul):
     titel = f"NF (Modul {modul}) + UO" if len(konzept.stufen) == 2 else "UO"
